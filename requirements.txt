@@ -1,0 +1,5 @@
+# Python 3.12
+kokoro==0.9.4
+torch==2.7.1        # newer versions break a dependency of kokoro
+soundfile>=0.13
+numpy>=2.0
