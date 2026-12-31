@@ -1,4 +1,4 @@
-"""Voice (Kokoro local or ElevenLabs), original music bed, sound effects and mix."""
+"""Voice (Kokoro, Chatterbox or ElevenLabs), original music bed and mix."""
 import base64
 import hashlib
 import json
@@ -108,7 +108,101 @@ def elevenlabs(text, voice, speed=1.1, model="eleven_multilingual_v2", stability
     return x, SR, align(text, toks, len(x) / SR)
 
 
-ENGINES = {"kokoro": kokoro, "elevenlabs": elevenlabs}
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+CB_KEYS = ("voice", "exaggeration", "cfg", "temperature", "takes", "seed", "part")
+
+
+def _cb_paths(text, opts, cache):
+    raw = {k: opts[k] for k in CB_KEYS if k in opts}
+    key = hashlib.sha1(json.dumps([text, raw], sort_keys=True).encode()).hexdigest()[:16]
+    return raw, os.path.join(cache, f"cb_{key}.wav"), os.path.join(cache, f"cb_{key}.json")
+
+
+def in_parts(lines, n):
+    """lines: [(text, voice)] of the whole video. Splits it in n parts of similar length; inside a part, all
+    the lines of one voice are said in a single take, so the emotion flows instead of restarting."""
+    size = [len(t) for t, _ in lines]
+    total, acc, groups, out = sum(size), 0, {}, [dict(v) for _, v in lines]
+    for i, (text, v) in enumerate(lines):
+        k = min(n - 1, int((acc + size[i] / 2) / total * n))
+        acc += size[i]
+        if v.get("engine") == "chatterbox":
+            who = json.dumps({q: v[q] for q in CB_KEYS if q in v}, sort_keys=True)
+            groups.setdefault((k, who), []).append(i)
+    for (k, who), ids in groups.items():
+        said = [lines[i][0] for i in ids]
+        for j, i in enumerate(ids):
+            out[i]["part"] = [k, j, hashlib.sha1("|".join(said).encode()).hexdigest()[:8]]
+    return out
+
+
+def prepare(lines, cache, only=None):
+    """Chatterbox takes long to load, so every missing line is made in one go. only: just that part."""
+    os.makedirs(cache, exist_ok=True)
+    jobs = {}
+    for text, v in lines:
+        if v.get("engine") != "chatterbox" or (only is not None and v.get("part", [only])[0] != only):
+            continue
+        raw, wav, meta = _cb_paths(text, v, cache)
+        part = raw.pop("part", None)
+        who = json.dumps(raw, sort_keys=True)
+        sample = os.path.join(ROOT, "assets", "voices", raw.pop("voice") + ".wav")
+        if not os.path.exists(sample):
+            raise SystemExit(f"Voice sample not found: {sample} (see docs/VOZ.md)")
+        j = jobs.setdefault((part[0], part[2], who) if part else wav,
+                            {**raw, "sample": sample, "who": hashlib.sha1(who.encode()).hexdigest()[:10],
+                             "take": bool(part), "book": os.path.join(cache, "tone.json"), "lines": []})
+        j["lines"].append(dict(text=text, wav=wav, json=meta))
+    todo = [j for j in jobs.values() if not all(os.path.exists(q["wav"]) and os.path.exists(q["json"]) for q in j["lines"])]
+    if not todo:
+        return
+    env = os.path.join(ROOT, ".cache", "venv-cb")
+    py = next((q for q in (os.path.join(env, "Scripts", "python.exe"), os.path.join(env, "bin", "python"))
+               if os.path.exists(q)), None)
+    if not py:
+        raise SystemExit("Chatterbox is not installed (see docs/VOZ.md)")
+    path = os.path.join(cache, "jobs.json")
+    with open(path, "w", encoding="utf8") as f:
+        json.dump(todo, f)
+    print(f"Acting {sum(len(j['lines']) for j in todo)} lines in {len(todo)} takes with Chatterbox", flush=True)
+    subprocess.run([py, os.path.join(ROOT, "studio", "chatterbox_worker.py"), path], check=True,
+                   env={**os.environ, "HF_HOME": os.path.join(ROOT, ".cache", "hf"), "PYTHONIOENCODING": "utf8"})
+
+
+def tighten(x, sr, words, longest):
+    """Shorten the silences between words to `longest` seconds."""
+    parts, out, at, moved = [], [], 0, 0.0
+    for i, (w, a, b) in enumerate(words):
+        out.append([w, a - moved, b - moved])
+        if i + 1 == len(words):
+            break
+        extra = words[i + 1][1] - b - longest
+        if extra > .02:
+            lo, hi = int((b + longest * .55) * sr), int((b + longest * .55 + extra) * sr)
+            n = int(.012 * sr)                       # short fade so the cut is not heard
+            a1, b1 = x[at:lo].copy(), x[hi:hi + n]
+            a1[-n:] = a1[-n:] * np.linspace(1, 0, n) + np.pad(b1, (0, n - len(b1))) * np.linspace(0, 1, n)
+            parts.append(a1)
+            at, moved = hi + n, moved + extra
+    parts.append(x[at:])
+    return np.concatenate(parts), [[w, max(0, a), max(0, b)] for w, a, b in out]
+
+
+def chatterbox(text, speed=1.0, cache="", silence=.3, **opts):
+    """Expressive and local. "voice" is a sample in assets/voices; "silence", its longest pause."""
+    _, wav, meta = _cb_paths(text, opts, cache)
+    if not os.path.exists(wav):
+        prepare([(text, {**opts, "engine": "chatterbox"})], cache)
+    f = ["-af", f"atempo={speed:.4f}"] if abs(speed - 1) > .005 else []
+    x = np.frombuffer(subprocess.run(["ffmpeg", "-v", "error", "-i", wav, *f, "-ac", "1", "-ar", str(SR), "-f", "f32le", "-"],
+                                     capture_output=True, check=True).stdout, np.float32).copy()
+    with open(meta, encoding="utf8") as h:
+        words = [[w, a / speed, b / speed] for w, a, b in json.load(h)]
+    x, words = tighten(x, SR, words, silence)
+    return x, SR, words
+
+
+ENGINES = {"kokoro": kokoro, "elevenlabs": elevenlabs, "chatterbox": chatterbox}
 
 
 def speak(text, voice, cache):
@@ -118,9 +212,17 @@ def speak(text, voice, cache):
     wav, meta = os.path.join(cache, key + ".wav"), os.path.join(cache, key + ".json")
     if not (os.path.exists(wav) and os.path.exists(meta)):
         opts = {k: v for k, v in voice.items() if k not in ("engine", "gap")}
+        p = opts.pop("pitch", 1.0)                   # 0.85 deeper, 1.15 higher, same length
+        opts["speed"] = opts.get("speed", 1.0) / p
+        if voice.get("engine") == "chatterbox":
+            opts["cache"] = cache
         x, sr, words = ENGINES[voice.get("engine", "kokoro")](text, **opts)
+        if p != 1:
+            x = np.interp(np.arange(0, len(x) - 1, p), np.arange(len(x)), x).astype(np.float32)
+            words = [[w, s / p, e / p] for w, s, e in words]
         x, words = trim(x, sr, words)
-        x = x / (np.abs(x).max() + 1e-6) * .85
+        if "part" not in voice:                      # a line of a longer take keeps its own loudness
+            x = x / (np.abs(x).max() + 1e-6) * .85
         write_wav(wav, x, sr)
         with open(meta, "w", encoding="utf8") as f:
             json.dump(words, f)
@@ -206,77 +308,98 @@ def music_bed(seconds, bpm=123.5):
     return calm[:int(seconds * SR)], (calm + drums)[:int(seconds * SR)]
 
 
-# --------------------------------------------------------------- sound effects
-def sfx(name):
-    rng = np.random.default_rng(5)
-    T = lambda s: np.arange(int(s * SR)) / SR  # noqa: E731
-    if name == "ding":
-        t = T(1.1)
-        return .35 * (np.sin(2 * np.pi * 1318.5 * t) + .5 * np.sin(2 * np.pi * 2637 * t)) * np.exp(-t * 4)
-    if name == "whoosh":
-        t = T(.4)
-        x = np.convolve(rng.standard_normal(len(t)), np.ones(18) / 18, "same")
-        return 1.1 * x * np.sin(np.pi * t / .4) ** 2
-    if name == "boom":
-        t = T(1.0)
-        return .9 * np.sin(2 * np.pi * (38 * t + 3.2 * (1 - np.exp(-t * 14)))) * np.exp(-t * 4)
-    if name == "pop":
-        t = T(.09)
-        return .6 * np.sin(2 * np.pi * (500 * t + 2600 * t * t)) * np.exp(-t * 36)
-    if name == "click":
-        t = T(.04)
-        return .5 * np.sin(2 * np.pi * 1900 * t) * np.exp(-t * 160)
-    if name == "scratch":
-        t = T(.38)
-        f = 900 - 760 * np.sin(np.pi * t / .38)
-        x = np.sin(2 * np.pi * np.cumsum(f) / SR) + .5 * rng.standard_normal(len(t))
-        return .35 * x * np.sin(np.pi * t / .38) ** .6
-    if name == "crowd":
-        t = T(1.7)
-        x = np.zeros(len(t))
-        for _ in range(150):
-            i = rng.integers(0, len(t) - 900)
-            x[i:i + 900] += rng.standard_normal(900) * np.exp(-np.arange(900) / 130) * rng.uniform(.2, 1)
-        return .16 * x * np.minimum(1, t / .1) * np.minimum(1, (1.7 - t) / .6)
-    if name == "sob":
-        t = T(.9)
-        f = 620 + 130 * np.sin(2 * np.pi * 5.5 * t) - 190 * t
-        return .13 * np.sin(2 * np.pi * np.cumsum(f) / SR) * np.sin(np.pi * t / .9)
-    raise ValueError(f"unknown sfx: {name}")
+# --------------------------------------------------------------- music dynamics
+def states(timeline):
+    """[(state, start, end)] with state low, up or stop. A shot can say "music": "up",
+    "low" or "stop"; without it, hype shots are up and the rest low."""
+    runs = []
+    for s in timeline["shots"]:
+        st = s.get("music") or ("up" if s.get("mood") == "hype" else "low")
+        a, b = s["start"], s["start"] + s["dur"]
+        if runs and runs[-1][0] == st:
+            runs[-1][2] = b
+        else:
+            runs.append([st, a, b])
+    return runs
+
+
+def glide(gain, runs, n):
+    """Rises fast (.12 s), falls gently (.45 s), stops dead."""
+    out = gain.copy()
+    level = {"low": .62, "up": 1.25, "stop": 0.0}
+    for (s0, _, _), (s1, a, _) in zip(runs, runs[1:]):
+        k = int({("up", "low"): .45, ("low", "up"): .12}.get((s0, s1), .02) * SR)
+        i = int(a * SR)
+        m = min(k, n - i)
+        if m > 0:
+            out[i:i + m] = level[s0] + (level[s1] - level[s0]) * np.linspace(0, 1, k)[:m]
+    f = min(n, int(.05 * SR))
+    out[-f:] *= np.linspace(1, 0, f)
+    return out
+
+
+def find_song(cfg, project_dir):
+    """The file of the storyboard or, if there is none, the only song in assets/music."""
+    if cfg.get("off"):
+        return None
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    if cfg.get("file"):
+        for p in (os.path.join(project_dir, cfg["file"]), os.path.join(root, cfg["file"]), cfg["file"]):
+            if os.path.exists(p):
+                return p
+        raise SystemExit(f"Song not found: {cfg['file']}")
+    folder = os.path.join(root, "assets", "music")
+    songs = [f for f in sorted(os.listdir(folder)) if f.lower().endswith((".mp3", ".wav", ".m4a", ".flac", ".ogg"))]
+    return os.path.join(folder, songs[0]) if songs else None
+
+
+def lay_song(song, cfg, runs, n):
+    """Lays the song on the video. With "drop" (second of the song where the chorus comes in)
+    every "up" moment starts exactly there; the edit is hidden in the jump of level."""
+    song = song / (np.sqrt(np.mean(song ** 2)) + 1e-6) * .16
+    start, drop = cfg.get("start", 0), cfg.get("drop")
+    out, pos, f = np.zeros(n, np.float32), start, int(.03 * SR)
+    for i, (state, a, b) in enumerate(runs):
+        if state == "up" and drop is not None:
+            pos = drop
+        i0, m = int(a * SR), min(n, int(b * SR) + f) - int(a * SR)
+        idx = (int(pos * SR) + np.arange(m)) % len(song)
+        piece = song[idx].copy()
+        piece[:f] *= np.linspace(0, 1, f)[:len(piece)]
+        piece[-f:] *= np.linspace(1, 0, f)[-len(piece):]
+        out[i0:i0 + m] += piece
+        pos += b - a
+    return out
 
 
 # --------------------------------------------------------------- mix
 def mix(timeline, voices, project_dir, out):
     total = timeline["duration"]
     n = int(total * SR)
-    voice, fx = np.zeros(n, np.float32), np.zeros(n, np.float32)
+    voice = np.zeros(n, np.float32)
     for at, x in voices:
         _add(voice, at, x)
     cfg = timeline["music"]
-    path = cfg.get("file")
+    runs = states(timeline)
+    path = find_song(cfg, project_dir)
     if path:
-        path = next((p for p in (os.path.join(project_dir, path), path) if os.path.exists(p)), path)
-        track = read_audio(path)[int(cfg.get("start", 0) * SR):]
-        track = np.tile(track, int(np.ceil(n / max(1, len(track)))))[:n]
-        track = track / (np.sqrt(np.mean(track ** 2)) + 1e-6) * .16
-        calm = full = track
+        calm = full = lay_song(read_audio(path), cfg, runs, n)
+        print(f"Music: {os.path.basename(path)}")
     elif cfg.get("off"):
         calm = full = np.zeros(n, np.float32)
     else:
         calm, full = music_bed(total, timeline["bpm"])
-    # per-shot state of the music: calm, hype or stopped
-    hype, gate = np.zeros(n, np.float32), np.ones(n, np.float32)
-    for s in timeline["shots"]:
-        a, b = int(s["start"] * SR), int((s["start"] + s["dur"]) * SR)
-        hype[a:b] = 1.0 if s.get("mood") == "hype" else 0.0
-        gate[a:b] = 0.0 if s.get("music") == "stop" else 1.0
-        for e in s.get("sfx", []):
-            e = {"name": e} if isinstance(e, str) else e
-            _add(fx, s["start"] + e.get("at", 0), sfx(e["name"]), e.get("gain", 1.0))
+    # the music breathes: low under the story, in front in the "up" moments, silent on "stop"
+    hype, gain = np.zeros(n, np.float32), np.zeros(n, np.float32)
+    for state, a, b in runs:
+        a, b = int(a * SR), int(b * SR)
+        hype[a:b] = state == "up"
+        gain[a:b] = {"low": .62, "up": 1.25, "stop": 0.0}[state]
     k = int(.03 * SR)
     soft = lambda x: np.convolve(x, np.ones(k) / k, "same")  # noqa: E731
-    hype, gate = soft(hype), soft(gate)
-    bed = (calm * (1 - hype) + full * hype * 1.15) * gate
+    hype = soft(hype)
+    gain = glide(gain, runs, n)
+    bed = (calm * (1 - hype) + full * hype) * gain
     # duck the music under the voice
     hop = 441
     env = np.sqrt(np.convolve(voice[::1] ** 2, np.ones(hop) / hop, "same")[::hop])
@@ -286,11 +409,15 @@ def mix(timeline, voices, project_dir, out):
         tgt = 1.0 if e > .02 else 0.0
         v += (tgt - v) * (.35 if tgt > v else .035)
         level[i] = v
-    duck = 1 - .55 * np.interp(np.arange(n), np.arange(len(level)) * hop, level)
-    y = voice + bed * duck * 10 ** (cfg.get("gain_db", 0) / 20) + fx * .5
+    duck = 1 - (.45 - .10 * hype) * np.interp(np.arange(n), np.arange(len(level)) * hop, level)
+    y = voice + bed * duck * 10 ** (cfg.get("gain_db", 0) / 20)
     y = np.tanh(y * 1.05)
     raw = str(out) + ".raw.wav"
     write_wav(raw, np.stack([y, y], 1))
-    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", raw, "-af", "loudnorm=I=-14:TP=-1.2:LRA=9",
-                    "-ar", str(SR), str(out)], check=True)
+    # one fixed gain up to -14 LUFS plus a limiter: automatic levelling would flatten the swells
+    log = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-i", raw, "-af", "ebur128", "-f", "null", "-"],
+                         capture_output=True, text=True, encoding="utf8", errors="replace").stderr
+    lufs = float(re.findall(r"I:\s+(-?[\d.]+) LUFS", log)[-1])
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", raw, "-af",
+                    f"volume={-14 - lufs:.2f}dB,alimiter=limit=0.75:level=false", "-ar", str(SR), str(out)], check=True)
     os.remove(raw)

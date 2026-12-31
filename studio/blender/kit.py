@@ -48,6 +48,44 @@ def clay(color, rough=0.55, metal=0.0, coat=0.0):
     return mat
 
 
+def surface(color, kind="plaster", scale=1.0):
+    """Big surfaces (walls, floors): colour that varies a little and soft relief, so they do
+    not read as a flat sheet. kind: plaster, wood or fabric."""
+    key = f"surf_{color}_{kind}_{scale}"
+    mat = bpy.data.materials.get(key)
+    if mat:
+        return mat
+    mat = _new_mat(key)
+    nt, p = mat.node_tree, _principled(mat)
+    n, l = nt.nodes, nt.links
+    coord, mapping = n.new("ShaderNodeTexCoord"), n.new("ShaderNodeMapping")
+    stretch, freq, spread, relief = {"plaster": ((1, 1, 1), 1.3, .16, .10), "wood": ((7, .7, 7), 1.6, .30, .12),
+                                     "fabric": ((1, 1, 1), 9, .12, .22)}[kind]
+    mapping.inputs["Scale"].default_value = stretch
+    l.new(coord.outputs["Object"], mapping.inputs["Vector"])
+    big, fine = n.new("ShaderNodeTexNoise"), n.new("ShaderNodeTexNoise")
+    big.inputs["Scale"].default_value = freq * scale
+    big.inputs["Detail"].default_value = 3
+    fine.inputs["Scale"].default_value = (60 if kind == "fabric" else 22) * scale
+    ramp = n.new("ShaderNodeValToRGB")
+    base = hex_rgb(color)
+    ramp.color_ramp.elements[0].position, ramp.color_ramp.elements[1].position = .3, .7
+    ramp.color_ramp.elements[0].color = (*(c * (1 - spread) for c in base[:3]), 1)
+    ramp.color_ramp.elements[1].color = (*(min(1, c * (1 + spread)) for c in base[:3]), 1)
+    bump = n.new("ShaderNodeBump")
+    bump.inputs["Strength"].default_value = relief
+    bump.inputs["Distance"].default_value = .03
+    for t in (big, fine):
+        l.new(mapping.outputs["Vector"], t.inputs["Vector"])
+    noise = lambda t: next(o for o in t.outputs if o.type == "VALUE")  # noqa: E731
+    l.new(noise(big), ramp.inputs[0])
+    l.new(ramp.outputs[0], p.inputs["Base Color"])
+    l.new(noise(fine), bump.inputs["Height"])
+    l.new(bump.outputs[0], p.inputs["Normal"])
+    p.inputs["Roughness"].default_value = .62 if kind == "wood" else .85
+    return mat
+
+
 def glow(color, strength=4.0):
     key = f"glow_{color}_{strength}"
     mat = bpy.data.materials.get(key)

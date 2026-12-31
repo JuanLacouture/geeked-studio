@@ -5,6 +5,7 @@
   python studio/studio.py check <name>             validate the storyboard
   python studio/studio.py voice <name>             voice + timing (no render)
   python studio/studio.py preview <name>           contact sheet, one frame per shot
+  python studio/studio.py audit <name>             find bodies going through walls or objects
   python studio/studio.py build <name> [--draft]   full video
   python studio/studio.py blend <name> <shot>      save one shot as an editable .blend
   python studio/studio.py ears <file>              audio report (loudness, silences, pitch...)
@@ -100,6 +101,30 @@ def table_keys(file, table):
     return set(re.findall(r'"(\w+)":\s*(?:dict|_REST|\()', body))
 
 
+def guard(pdir, sb):
+    """A storyboard may come from somebody else: its files must live inside the project or the studio,
+    and voices are plain names. Nothing on disk or on the network is touched before this passes."""
+    def inside(p):
+        p = str(p)
+        if re.match(r"[\\/]|[A-Za-z][A-Za-z0-9+.-]*:", p) or "\0" in p:      # absolute, drive, UNC or URL
+            return False
+        return any((base / p).resolve().is_relative_to(base.resolve()) for base in (pdir, ROOT))
+
+    def walk(o, where):
+        if isinstance(o, dict):
+            for k, v in o.items():
+                at = f"{where}.{k}" if where else k
+                if k in ("file", "image") and isinstance(v, str) and not inside(v):
+                    raise SystemExit(f"{at}: '{v}' must be a relative path inside the project or the studio")
+                if k == "voice" and isinstance(v, str) and not re.fullmatch(r"[\w-]+(,[\w-]+)*", v, re.ASCII):
+                    raise SystemExit(f"{at}: '{v}' is not a valid voice name")
+                walk(v, at)
+        elif isinstance(o, list):
+            for i, v in enumerate(o):
+                walk(v, f"{where}[{i}]")
+    walk(sb, "")
+
+
 def check(pdir, sb):
     """Returns (errors, warnings)."""
     err, warn = [], []
@@ -111,6 +136,9 @@ def check(pdir, sb):
         sets |= set(re.findall(r"@(?:stage\.)?register\((?:stage\.)?SETS\)\ndef (\w+)", src))
         props |= set(re.findall(r"@(?:stage\.)?register\((?:stage\.)?PROPS\)\ndef (\w+)", src))
     faces, poses = table_keys("characters.py", "FACES"), table_keys("characters.py", "POSES")
+    if custom.exists():
+        faces |= set(re.findall(r'FACES\["(\w+)"\]', src))
+        poses |= set(re.findall(r'POSES\["(\w+)"\]', src))
     moods, cams = table_keys("stage.py", "MOODS"), table_keys("stage.py", "SHOTS")
     cast, last_cam = sb.get("cast", {}), None
 
@@ -165,12 +193,20 @@ def make_timeline(pdir, sb):
     import audio
     fps, bpm = sb.get("fps", 30), sb.get("music", {}).get("bpm", 123.5)
     base = {"engine": "kokoro", "voice": "bm_george", "speed": 1.2, "gap": .07, **sb.get("voice", {})}
+    voice_of = lambda beat: {**base, **sb["cast"].get(beat.get("speaker"), {}).get("voice", {}),  # noqa: E731
+                             **beat.get("voice", {})}
+    says = [q for q in sb["beats"] if "say" in q]
+    lines = [(parse_say(q["say"])[0], voice_of(q)) for q in says]
+    if base.get("parts"):
+        lines = [(t_, v_) for (t_, _), v_ in zip(lines, audio.in_parts(lines, base["parts"]))]
+    voice_at = {id(q): v_ for q, (_, v_) in zip(says, lines)}
+    audio.prepare(lines, str(pdir / "build" / "voice"))
     t, shots, captions, voices, prev, spoken = 0.0, [], [], [], {}, 0
     for b, beat in enumerate(sb["beats"]):
         start = t + beat.get("before", 0)
         if "say" in beat:
             text, words = parse_say(beat["say"])
-            v = {**base, **sb["cast"].get(beat.get("speaker"), {}).get("voice", {}), **beat.get("voice", {})}
+            v = voice_at[id(beat)]
             x, times = audio.speak(text, v, str(pdir / "build" / "voice"))
             voices.append((start, x))
             spoken += len(words)
@@ -266,7 +302,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 
 
 # --------------------------------------------------------------- render
-def run_blender(tl_path, out, groups, extra):
+def run_blender(tl_path, out, groups, extra, quiet=False):
     blender, jobs = find_blender(), []
     for g in groups:
         if g:
@@ -281,7 +317,11 @@ def run_blender(tl_path, out, groups, extra):
     def follow(j, log):
         for line in j.stdout:
             log.append(line)
-            if line.startswith(("SHOT", "SAVED")):
+            if line.startswith("HIT"):
+                print("  " + line.strip()[4:], flush=True)
+            if line.startswith(("SHOT", "SAVED")) and quiet:
+                done[0] += 1
+            elif line.startswith(("SHOT", "SAVED")):
                 done[0] += 1
                 print(f"  [{done[0]}/{total}] {line.strip()}", flush=True)
     threads = [threading.Thread(target=follow, args=a) for a in zip(jobs, logs)]
@@ -310,7 +350,7 @@ def code_hash(pdir):
 
 
 def render(pdir, tl, args):
-    """Renders only the shots that changed since last time."""
+    """Renders only the shots that changed since last time. --part 2/5: only that fifth of the video."""
     percent, samples = (40, 8) if args.draft else (args.percent, args.samples)
     out = pdir / "build" / ("frames_draft" if args.draft else "frames")
     out.mkdir(parents=True, exist_ok=True)
@@ -327,7 +367,8 @@ def render(pdir, tl, args):
         if old.get(str(i)) != key:
             for f in files:
                 f.unlink(missing_ok=True)
-        if not all(f.exists() for f in files):
+        mine = args.part is None or args.part[0] - 1 == int((s["first_frame"] + s["frames"] / 2) / tl["frames"] * args.part[1])
+        if mine and not all(f.exists() for f in files):
             todo.append(i)
     book.write_text(json.dumps(new))
     if todo:
@@ -402,7 +443,7 @@ def doctor():
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("command", choices=["doctor", "new", "check", "voice", "preview", "build", "blend", "ears"])
+    ap.add_argument("command", choices=["doctor", "new", "check", "voice", "preview", "audit", "build", "blend", "ears"])
     ap.add_argument("target", nargs="?")
     ap.add_argument("shot", nargs="?", type=int, default=0)
     ap.add_argument("--draft", action="store_true", help="fast, low resolution")
@@ -410,6 +451,7 @@ def main():
     ap.add_argument("--samples", type=int, default=16)
     ap.add_argument("--workers", type=int, default=1, help="parallel Blender processes; more than 1 only with 8 GB of VRAM or more")
     ap.add_argument("--at", type=float, default=.6)
+    ap.add_argument("--part", type=lambda x: tuple(map(int, x.split("/"))), help="build only a piece, e.g. 2/5")
     args = ap.parse_args()
 
     if args.command == "doctor":
@@ -428,6 +470,7 @@ def main():
 
     pdir = project_dir(args.target)
     sb = json.loads((pdir / "storyboard.json").read_text(encoding="utf8"))
+    guard(pdir, sb)
     err, warn = check(pdir, sb)
     for w in warn:
         print("  warning:", w)
@@ -445,12 +488,17 @@ def main():
         print(f"Audio ready: {pdir / 'build' / 'mix.wav'}")
     if args.command == "preview":
         print("Preview:", preview(pdir, tl, args))
+    if args.command == "audit":
+        run_blender(pdir / "build" / "timeline.json", pdir / "build", split(range(len(tl["shots"])), max(2, args.workers),
+                    lambda i: 1), ["--audit"], quiet=True)
     if args.command == "blend":
         out = pdir / "build" / f"shot_{args.shot:03d}.blend"
         run_blender(pdir / "build" / "timeline.json", pdir / "build", [[args.shot]], ["--save-blend", out])
         print("Editable scene:", out)
     if args.command == "build":
         frames = render(pdir, tl, args)
+        if args.part:
+            return print(f"Part {args.part[0]} of {args.part[1]} ready, {time.time() - t0:.0f}s")
         print("Video:", compose(pdir, tl, frames, args.draft))
     print(f"{time.time() - t0:.0f}s")
 

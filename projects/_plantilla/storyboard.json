@@ -5,7 +5,7 @@
   "voice": {"engine": "kokoro", "voice": "bm_george", "speed": 1.25, "gap": 0.06},
   "music": {"bpm": 123.5},
   "cast": {
-    "milo": {"skin": "tan", "hair": "beanie", "hair_color": "#4a2a24", "hat_color": "#7b4bd1", "top_color": "#22a39a", "red": 1.0, "face": "geeked", "voice": {"voice": "bm_fable"}},
+    "ziggy": {"skin": "tan", "hair": "beanie", "hair_color": "#4a2a24", "hat_color": "#7b4bd1", "top_color": "#22a39a", "red": 1.0, "face": "geeked", "voice": {"voice": "bm_fable"}},
     "teacher": {"skin": "brown", "hair": "bun", "hair_color": "#2a1a20", "top_color": "#f6c945", "outfit": "cardigan", "extras": ["glasses"], "voice": {"voice": "bf_emma", "speed": 1.1}}
   },
   "beats": [
@@ -13,8 +13,8 @@
       "say": "You're so *geeked* in an exam | that you've been revising _the desk._",
       "pause": 0.2,
       "shots": [
-        {"set": "classroom", "mood": "normal", "actors": [{"id": "milo", "red": [0.1, 1]}], "cam": {"type": "close", "on": "milo", "push": 0.25}},
-        {"actors": [{"id": "milo", "at": [0, 0.5], "head": [0, -18, 0], "look": [0, -0.8]}], "props": [{"type": "desk", "at": [0, -0.2]}], "cam": {"type": "medium", "on": "milo"}}
+        {"set": "classroom", "mood": "normal", "actors": [{"id": "ziggy", "red": [0.1, 1]}], "cam": {"type": "close", "on": "ziggy", "push": 0.25}},
+        {"actors": [{"id": "ziggy", "at": [0, 0.5], "head": [0, -18, 0], "look": [0, -0.8]}], "props": [{"type": "desk", "at": [0, -0.2]}], "cam": {"type": "medium", "on": "ziggy"}}
       ]
     },
     {

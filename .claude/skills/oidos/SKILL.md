@@ -12,8 +12,8 @@ Después **mira** la imagen `*_ears.png` que genera.
 | Dato | Bien | Si no |
 |---|---|---|
 | Loudness | -15 a -13 LUFS | revisa `gain_db` de la música |
-| Peak | por debajo de -1 dBFS | baja efectos |
-| Clipping | menos de 100 muestras | baja música o efectos |
+| Peak | por debajo de -1 dBFS | baja la música |
+| Clipping | menos de 100 muestras | baja la música |
 | Silencios | solo tras un remate | reduce `pause` |
 | Tempo | el de la canción (123,5) | corrige `bpm`: el baile va sincronizado |
 | Tono (solo voz) | mediana de 100–170 Hz en narrador masculino | cambia de voz |

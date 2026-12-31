@@ -1,6 +1,6 @@
 ---
 name: voz-y-musica
-description: Genera y ajusta la voz del narrador, las voces de personajes, la música y los efectos de sonido del video. Úsala para cambiar de voz, acento, velocidad o idioma, usar ElevenLabs, poner una canción propia, o arreglar mezcla y volumen.
+description: Genera y ajusta la voz del narrador, las voces de personajes y la música del video. Úsala para cambiar de voz, acento, velocidad o idioma, usar ElevenLabs, poner una canción propia, o arreglar mezcla y volumen.
 ---
 
 # Voz y música
@@ -10,6 +10,8 @@ Detalles: `docs/VOZ.md` y `docs/MUSICA.md`.
 ## Voz
 
 - Por defecto, Kokoro en local: gratis, sin clave, narrador británico `bm_george`.
+- Para una voz que **actúa**, Chatterbox con `"parts": 5`: el narrador dice cada quinta parte del video
+  de un tirón y la emoción no salta de una frase a otra. Instalación y voces en `docs/VOZ.md`.
 - Más expresiva: ElevenLabs, con la variable `ELEVENLABS_API_KEY`. La clave la pone la persona;
   no la pidas en el chat ni la guardes en el repositorio.
 - Se configura en `voice` (global), `cast.<id>.voice` (personaje) o `beats[].voice` (una frase).
@@ -23,11 +25,13 @@ Detalles: `docs/VOZ.md` y `docs/MUSICA.md`.
   versión completa en los planos `hype`.
 - Canción propia: ponla en `assets/music/` y usa `"music": {"file": "assets/music/x.mp3", "bpm": 123.5}`.
 - Para usar el sonido viral, publica **sin música** (`"music": {"off": true}`) y añádelo en TikTok.
-- `"music": "stop"` en un plano la corta en seco.
+- `"music"` en un plano: `low` (bajo la voz), `up` (al frente) o `stop` (silencio). Los planos `hype`
+  suben solos. Con `"drop"` en la configuración, cada subida cae en el estribillo.
+- No descargues canciones de YouTube ni de otras webs: la persona aporta su copia.
 
-## Efectos
+## Sin efectos de sonido
 
-`ding`, `whoosh`, `boom`, `pop`, `click`, `scratch`, `crowd`, `sob`.
-En el plano: `"sfx": ["ding", {"name": "boom", "at": 0.2}]`. Uno por golpe; no en todos los planos.
+Solo voz y música: nada de campanas, golpes ni "whoosh". El remate se marca callando la música
+(`"music": "stop"`).
 
 Termina siempre con la skill `oidos`.

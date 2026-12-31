@@ -42,10 +42,21 @@ Los números marcados con 📏 se midieron sobre los fotogramas; el resto es obs
 - Poses claras: se llega a la pose en 0,3–0,4 s con ease-in-out y se **sostiene**.
   Entre poses solo hay respiración, micro-balanceo y parpadeo.
 - Parpadeo de 2–3 fotogramas cada 2–4 s; muchas veces justo al empezar el plano.
+- **Una acción por plano.** Si hay que explicar qué está pasando, el plano está mal.
+- Nada arranca ni frena de golpe: curva suave, un pelín de rebote al llegar y las partes en
+  cadena (ojos, cabeza, hombro, antebrazo). El motor ya lo hace solo.
+- Los pasos siguen la distancia recorrida: los pies no patinan.
+- **Nadie atraviesa nada** salvo que el guion lo diga. `studio audit` lo comprueba con la geometría.
 - La cabeza hace el trabajo: ladearla, girarla despacio, asentir. El cuerpo casi no actúa.
 - La mirada llega antes que la cabeza (unos 0,1 s).
 - Al hablar, la boca se abre con el volumen de la voz. Al callar, línea fina.
 - Impacto: líneas blancas y amarillas que salen del objeto durante 0,3 s, más temblor de cámara.
+
+**Nada se queda quieto.** Mientras alguien está en pantalla se mueven a la vez el peso del cuerpo, los
+hombros, los brazos, la cabeza, las cejas, los párpados y los ojos, con ritmos distintos para que no
+parezca un bucle. Lo hace solo la clase `Life` de `studio/blender/characters.py`; los pies siguen
+plantados. Los objetos protagonistas llevan `sway`. La quietud también es un recurso: baja `life` a 0,6
+en el personaje que debe dar mal rollo.
 
 ## 4. Personajes
 
@@ -123,14 +134,15 @@ Variantes: `day`, `night`, `cold` (oficina, ascensor), `sad`.
 - **"Voyage Voyage – Electro Edit"**, de Desireless, DJ Allan Back y DJ WS (20 nov 2026).
   Es el sonido etiquetado por TikTok en los videos de nali.az y Fried Dez.
 - Alrededor de 123,5 BPM 📏.
-- Suena de principio a fin, baja bajo la voz, y sube en los momentos hype.
+- Suena de principio a fin, baja bajo la voz, y **pasa al frente 2 o 3 veces por video**, unos 3 s
+  sin narración, antes de volver a bajar.
 - Está protegida por derechos de autor: ver [MUSICA.md](MUSICA.md).
 
 ## 10. Nuestro toque
 
 Lo que mejoramos sin perder el formato:
 
-1. **Protagonista propio** (Milo: gorro morado, rizos, sudadera verde azulada), no una copia.
+1. **Protagonista propio** (Ziggy: gorro morado, rizos, sudadera verde azulada), no una copia.
 2. **Ojos con intención**: el enrojecimiento se anima en momentos concretos.
 3. **Luz que cuenta el chiste**: el estado de luz va escrito en el guion, plano a plano.
 4. **Pistas visuales** plantadas al fondo que solo se entienden en la segunda vuelta.

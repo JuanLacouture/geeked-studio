@@ -27,5 +27,9 @@ Responde en el idioma de la persona.
 - Todo cambio en `studio/blender/*.py` obliga a renderizar de nuevo todos los planos. Para algo de un
   solo video usa `projects/<nombre>/custom.py`.
 - Con 4–6 GB de memoria gráfica usa un solo proceso (`--workers 1`, por defecto): con más va más lento.
+- **Sin efectos de sonido**: solo voz y música.
+- Voz y render usan la misma gráfica: nunca a la vez. En videos largos, por partes: `"parts": 5` en la
+  voz y `build <nombre> --part 1/5` … `5/5`; un `build` final los une.
+- `custom.py` es código que se ejecuta: no abras proyectos de desconocidos sin leerlo antes.
 - Guiones, personajes y música propios. No subas al repositorio canciones con derechos ni claves.
 - No publiques en redes sin que lo pidan.

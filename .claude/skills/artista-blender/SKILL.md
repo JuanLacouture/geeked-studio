@@ -43,11 +43,14 @@ Un set puede devolver `f(t, dur, gt)` para animarse (mira `lift` y `street`).
 
 - El personaje mide 2,05 de alto, mira hacia -Y y pisa z = 0. Cabeza de 1,1 de ancho.
 - Cámara en -Y. Pared del fondo entre y = 2,6 y 3. Deja libre el frente.
-- Una mesa: 0,82 de alto. Un objeto en la mano: `"hold": "milo.R"`.
+- Una mesa: 0,82 de alto. Un objeto en la mano: `"hold": "ziggy.R"`.
 
 ## Estilo
 
-- Formas gordas y redondeadas; `bevel` siempre. Pocas piezas grandes, no muchas pequeñas.
+- **Nada de sets planos.** Tres capas: algo delante, el personaje, algo detrás. Usa `_shell` (zócalo,
+  cornisa, tablas, vigas), `surface()` en paredes, suelos y telas, `_bulb` en cada lámpara para que
+  ilumine de verdad, y 8–12 objetos con historia (cuadros, tazas, plantas, revistas).
+- Formas gordas y redondeadas; `bevel` siempre. Primero las piezas grandes, luego el detalle.
 - Rugosidad de 0,4 a 0,8. Metal solo en detalles.
 - Fondo en tono medio u oscuro para que destaque la cara. Un color dominante por set.
 - Un personaje nuevo se reconoce por silueta + un color. Cambia peinado y ropa antes que la cara.

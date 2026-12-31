@@ -11,3 +11,4 @@ projects/*/*.mp4
 assets/music/*
 !assets/music/LEEME.md
 .claude/settings.local.json
+muestras/

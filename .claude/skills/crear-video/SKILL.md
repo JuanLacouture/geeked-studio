@@ -14,7 +14,7 @@ En macOS y Linux: `.venv/bin/python studio/studio.py`. Abajo se abrevia como `st
 
 1. **Instalación.** `studio doctor`. Si falta algo, sigue la sección "Instalación" del README.
 2. **Idea.** Si no dieron una, propón 3 ganchos de lugares distintos y deja elegir. Pregunta
-   solo lo que cambie el resultado: idioma, duración y si quiere palabrotas.
+   solo lo que cambie el resultado: idioma y duración. Las palabrotas van incluidas por defecto.
 3. **Proyecto.** `studio new <nombre>`.
 4. **Guion.** Skill `guion-geeked`. Enséñalo y espera el visto bueno: cambiar texto es gratis,
    cambiar renders no.
@@ -23,7 +23,7 @@ En macOS y Linux: `.venv/bin/python studio/studio.py`. Abajo se abrevia como `st
    de 3,2 s, 165–185 palabras por minuto.
 7. **Piezas que falten.** Skill `artista-blender` para personajes, sets u objetos nuevos.
 8. **Vista previa.** `studio preview <nombre>` y **mira** `build/preview.jpg`. Corrige y repite
-   hasta que se entienda la historia sin sonido.
+   hasta que se entienda la historia sin sonido. Después `studio audit <nombre>`: sin choques.
 9. **Borrador.** `studio build <nombre> --draft`. Pásalo por la skill `oidos`.
 10. **Final.** `studio build <nombre>` en segundo plano. Solo se renderiza lo que cambió.
 11. **Revisión.** Agente `critico`. Entrega el MP4 con el texto y 3–5 hashtags sugeridos.

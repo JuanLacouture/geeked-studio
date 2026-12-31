@@ -12,7 +12,7 @@ modelo `projects/demo-ascensor/storyboard.json`.
 Trabaja solo en `projects/<nombre>/storyboard.json`. No cambies el texto del guion; si una frase
 no se puede ver en un plano, dilo.
 
-Antes de terminar ejecuta `studio check`, `studio voice` y `studio preview`, mira
+Antes de terminar ejecuta `studio check`, `studio voice`, `studio audit` (cero choques) y `studio preview`, mira
 `build/preview.jpg` y corrige planos tapados, caras cortadas, personajes atravesados o encuadres
 repetidos. La mediana de plano debe quedar entre 1,0 y 1,7 s.
 

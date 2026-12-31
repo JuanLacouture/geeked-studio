@@ -59,13 +59,13 @@ Si Blender no está en su carpeta habitual, crea `studio.local.json`:
 | `/storyboard` | Planos, cámara, expresiones, ojos rojos, luces |
 | `/artista-blender` | Personajes, escenarios y objetos nuevos |
 | `/imagenes-ia` | Referencias visuales con Gemini o ChatGPT desde tu navegador |
-| `/voz-y-musica` | Narrador, voces, música y efectos |
+| `/voz-y-musica` | Narrador, voces y música |
 | `/oidos` | Claude "escucha": volumen, silencios, tono y espectrograma |
 | `/analizar-referencia` | Ingeniería inversa del estilo de otro video |
 
 **Agentes**: `guionista`, `director`, `artista-3d`, `productor-audio` y `critico`.
 
-**Motor**: personajes con 11 expresiones, 16 poses y ojos que se enrojecen en cámara; 8 escenarios;
+**Motor**: personajes con 11 expresiones, 16 poses y ojos que se enrojecen en cámara; 10 escenarios;
 6 estados de luz; voz local gratuita; subtítulos sincronizados palabra a palabra; música original.
 
 ## Cómo funciona
@@ -80,9 +80,9 @@ Un solo archivo de texto dirige el video:
 {
   "say": "You're so *geeked* in a lift | that when it says going up, | you say _congratulations._",
   "shots": [
-    {"set": "lift", "mood": "cold", "actors": [{"id": "milo", "red": [0.1, 1]}], "cam": {"type": "close", "on": "milo", "push": 0.26}},
-    {"cam": {"type": "insert", "at": [0, 0.9, 2.75]}, "sfx": ["ding"]},
-    {"actors": [{"id": "milo", "face": ["geeked", "happy"]}], "cam": {"type": "medium", "on": "milo"}}
+    {"set": "lift", "mood": "cold", "actors": [{"id": "ziggy", "red": [0.1, 1]}], "cam": {"type": "close", "on": "ziggy", "push": 0.26}},
+    {"cam": {"type": "insert", "at": [0, 0.9, 2.75]}},
+    {"actors": [{"id": "ziggy", "face": ["geeked", "happy"]}], "cam": {"type": "medium", "on": "ziggy"}}
   ]
 }
 ```
@@ -96,6 +96,8 @@ Un solo archivo de texto dirige el video:
 | `check <nombre>` | Valida el storyboard |
 | `voice <nombre>` | Voz, música y duración real |
 | `preview <nombre>` | Un fotograma por plano |
+| `audit <nombre>` | Detecta cuerpos que atraviesan paredes, objetos o personas |
+| `build <nombre> --part 2/5` | Renderiza solo una parte; un `build` final las une |
 | `build <nombre> [--draft]` | Video completo; solo renderiza lo que cambió |
 | `blend <nombre> <plano>` | Guarda un plano como `.blend` editable |
 | `ears <archivo>` | Informe de audio |

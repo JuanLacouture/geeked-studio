@@ -11,6 +11,23 @@ Nadie dice "qué locura". Alguien hace algo imposible, el protagonista lo evalú
 "fair enough". La risa sale del **tono serio**, no del disparate. Si un personaje se
 sorprende de más, el chiste se muere.
 
+## La lógica del que va "high"
+
+El guion no es una lista de cosas raras. Es **un solo malentendido, muy humano, llevado hasta el
+final con toda la lógica del mundo**.
+
+1. **Empieza por algo que le ha pasado a todos.** Responder "igualmente" al camarero, saludar a
+   quien no te saludaba, reírte sin haber oído el chiste.
+2. **Aplica una sola conclusión equivocada.** "Le he dicho *igualmente*, así que lo he invitado."
+3. **A partir de ahí, todo es consecuencia.** Entre escena y escena tiene que caber un "**por eso**"
+   o un "**pero**". Si lo único que cabe es "y luego", la escena sobra.
+4. **El protagonista siempre tiene una razón** para lo que hace, y suele ser la buena educación,
+   la vergüenza o el hambre.
+5. **El final vuelve a la frase del principio** con otro significado.
+
+Prueba: cuenta la historia en una frase. "Dice *igualmente* y acaba con once personas cenando en
+casa" funciona. "Sube a un ascensor, va a una cocina y luego hay una fiesta" no: son cosas sueltas.
+
 ## El gancho (0–4 s)
 
 `You're so geeked at [lugar cotidiano] that [consecuencia absurda pero concreta].`
@@ -18,6 +35,13 @@ sorprende de más, el chiste se muere.
 - El lugar se entiende en una palabra.
 - La consecuencia ya es un chiste completo: tiene que funcionar sola.
 - Nunca se explica por qué está así.
+
+## Las pausas de la música
+
+En el video del funeral hay tres huecos sin voz de unos 3 s (medidos en sus subtítulos: segundos
+35, 92 y 117). La música pasa al frente, todos bailan o corren, y vuelve la historia. Pon **2 o 3
+por video**, siempre justo después de un giro: son el premio. En el storyboard: `"hold": 2.6` con
+`"mood": "hype"`. La salida es seca: alguien corta la música.
 
 ## Tres motores de historia
 
@@ -74,7 +98,10 @@ involucra alguien con más autoridad, y el último giro es íntimo, en voz baja.
 - Británico coloquial: *bloke*, *mate*, *nan*, *quid*.
 - Diálogo sin acotación si la imagen ya dice quién habla.
 - 165–185 palabras por minuto: **unas 2,9 palabras por segundo**.
-- Palabrotas: los originales usan muchas. Aquí se elige con `"language": "clean" | "spicy"`.
+- **Palabrotas: sí, por defecto** (`"language": "spicy"`). Es parte del formato: *fucking geeked*,
+  *fuck*, *what the fuck*, *holy shit*. Van como refuerzo de ritmo, una cada 6–8 s, la primera en el
+  gancho. Dirigidas a la situación; nunca insultos contra un grupo de personas. Con `"clean"` se
+  quitan si la persona lo pide.
 
 ## Proceso para el guionista
 
@@ -87,6 +114,10 @@ involucra alguien con más autoridad, y el último giro es íntimo, en voz baja.
 
 ## Lista de control
 
+- [ ] ¿Se resume en una frase con causa y efecto?
+- [ ] ¿Entre cada escena cabe un "por eso" o un "pero"?
+- [ ] ¿El malentendido inicial le ha pasado a cualquiera?
+- [ ] ¿Hay 2 o 3 pausas donde manda la música?
 - [ ] ¿El gancho hace gracia sin contexto?
 - [ ] ¿Hay un giro cada 8–10 s?
 - [ ] ¿Alguien explica el chiste? Bórralo.

@@ -54,12 +54,91 @@ SKINS = {"deep": "#5b3423", "brown": "#8a5233", "tan": "#c98a5c", "light": "#edb
 
 
 def smooth(x):
+    """Quintic ease: starts and stops with no jerk."""
     x = max(0.0, min(1.0, x))
-    return x * x * (3 - 2 * x)
+    return x * x * x * (x * (6 * x - 15) + 10)
+
+
+def spring(t, length, over=.07):
+    """Reaches 1 in about `length` seconds, passes it slightly and settles."""
+    if t <= 0:
+        return 0.0
+    q = t / length
+    return smooth(q / 1.15) + over * math.exp(-2.6 * max(0, q - .75)) * math.sin(
+        math.pi * max(0, min(2, (q - .6) * 1.35))) * (q > .6)
+
+
+def route(a):
+    """Waypoints of an actor: `at`, then every point of `path` (or just `to`)."""
+    pts = [list(a.get("at", [0, 0]))]
+    pts += [list(p) for p in (a.get("path") or ([a["to"]] if a.get("to") else []))]
+    return [(p + [0, 0, 0])[:3] for p in pts]
+
+
+def travel(a, t, dur):
+    """Position on the route at second t, distance walked, speed (0..1) and heading.
+    Corners are rounded, so nobody turns on the spot or cuts through a door frame."""
+    pts = [Vector(p) for p in route(a)]
+    if len(pts) == 1:
+        return pts[0], 0.0, 0.0, None
+    seg = [(q - p).length for p, q in zip(pts, pts[1:])]
+    total = sum(seg) or 1e-6
+    t0, length = a.get("leave", 0) * dur, max(.01, dur * a.get("travel", 1.0))
+
+    def on(d):
+        d = max(0.0, min(total, d))
+        for p, q, n in zip(pts, pts[1:], seg):
+            if d <= n or q is pts[-1]:
+                return p.lerp(q, d / n if n else 1)
+            d -= n
+
+    def place(k):
+        d, r = k * total, min(.28, total * .2)
+        return sum((on(d + r * i / 3) for i in (-2, -1, 0, 1, 2)), Vector()) / 5 if 0 < k < 1 else on(d)
+    k = smooth((t - t0) / length)
+    k1 = smooth((t - t0 + .05) / length)
+    here, ahead = place(k), place(k1)
+    # near the ends blend the rounding away
+    e = min(1, min(k, 1 - k) * 8)
+    here = on(k * total).lerp(here, e)
+    step = ahead - here
+    speed = min(1.0, (k1 - k) * total / .05 / 1.1)
+    return here, k * total, speed, (math.atan2(step.x, -step.y) if step.length > 1e-4 else None)
 
 
 def lerp(a, b, k):
     return a + (b - a) * k
+
+
+KINDS = {}          # other bodies (an umbrella, a lift...): cast "kind" -> class, see custom.py
+
+
+class Life:
+    """Never-ending movement. Slow waves that do not repeat together, a soft groove on the
+    beat and quick eye darts. It runs on global time, so it does not restart on every cut."""
+
+    def __init__(self, phase, gt, bpm, amount=1.0):
+        self.T, self.p, self.k = gt + phase * 3.1, phase, amount
+        self.beat = gt * bpm / 60
+
+    def wave(self, hz, shift=0.0):
+        """Two mixed sines, about -1..1."""
+        w = 2 * math.pi * hz * self.T
+        return self.k * (.68 * math.sin(w + shift) + .32 * math.sin(w * 2.17 + shift * 1.7 + self.p))
+
+    def groove(self, shift=0.0):
+        """0..1..0 once per beat."""
+        return self.k * (.5 - .5 * math.cos(2 * math.pi * self.beat + shift))
+
+    def dart(self, every=.85):
+        """Eye target that jumps to a new place now and then, in about 3 frames."""
+        def spot(i):
+            r = random.Random(f"{self.p:.3f}{i}")
+            return r.uniform(-1, 1), r.uniform(-.7, .7)
+        q = self.T / every
+        i = math.floor(q)
+        a, b, m = spot(i - 1), spot(i), smooth((q - i) * every / .11)
+        return self.k * lerp(a[0], b[0], m), self.k * lerp(a[1], b[1], m)
 
 
 class Character:
@@ -277,6 +356,14 @@ class Character:
             for s in (1, -1):
                 loc, rot = self.on_head(s * .075, -.185, .03)
                 ball(f"{n}_mo{s}", (.095, .035, .04), loc, self.hair, h, (rot[0], s * .3, rot[2]))
+        if "helmet" in extras:
+            m = clay(self.spec.get("hat_color", "#e2364a"), .22, coat=.5)
+            Dome(n + "_helmet", tuple(r * 1.16 for r in HEAD_R), (0, .03, .03), m, h, .36, rad(-13, 0, 0))
+            t = torus(n + "_helmrim", .57, .035, (0, .06, .24), self.white, h, rad(-13, 0, 0))
+            t.scale = (1, .95, 1)
+            for s in (1, -1):
+                tube(f"{n}_strap{s}", [(s * .55, .0, .1), (s * .5, -.12, -.25), (s * .2, -.2, -.5)], .018,
+                     self.dark, h)
         if "cap" in extras:
             m = clay(self.spec.get("hat_color", "#d9344a"), .6)
             Dome(n + "_capd", tuple(r * 1.09 for r in HEAD_R), (0, 0, .03), m, h, .32, rad(-8, 0, 0))
@@ -293,11 +380,12 @@ class Character:
                 return lerp(value[0], value[1], smooth((t - delay) / length))
             return value
 
+        life = Life(self.phase, gt, bpm, a.get("life", self.spec.get("life", 1.55)))
         # face, optionally [from, to]: the change happens at `turn` (0..1 of the shot)
         face = a.get("face", self.spec.get("face", "neutral"))
         turn_at = a.get("turn", .4) * dur
         if isinstance(face, list):
-            k = smooth((t - turn_at) / .16)
+            k = spring(t - turn_at, .22, .10)
             fa, fb = FACES[face[0]], FACES[face[1]]
         else:
             k, fa = 1, FACES[face]
@@ -313,50 +401,61 @@ class Character:
                 q = smooth((t - turn_at + .1) / .14)
                 tgt = [lerp(tgt[0][i], tgt[1][i], q) for i in (0, 1)]
             look = list(tgt)
+        dart = life.dart()
+        look = [look[0] + .16 * dart[0], look[1] + .13 * dart[1]]
 
         # ---- body placement
         anim = a.get("anim", "")
         anims = anim.split("+") if anim else []
-        pos = a.get("at", [0, 0])
-        path = a.get("to")
-        x, y = pos[0], pos[1]
-        z = pos[2] if len(pos) > 2 else 0.0
-        walk = 0.0
-        if path:
-            q = smooth(t / max(.01, dur * a.get("travel", 1.0)))
-            x, y = lerp(x, path[0], q), lerp(y, path[1], q)
-            if len(path) > 2:
-                z = lerp(z, path[2], q)
-            walk = 1.0 if 0 < q < 1 and "slide" not in anims else 0.0
+        (x, y, z), dist, speed, heading = travel(a, t, dur)
+        walk = speed if "slide" not in anims else 0.0
         turn = math.radians(ramp(a.get("yaw", 0)))
+        if walk and heading is not None and a.get("turn_body", True):
+            # face where you walk, coming back to the pose as you stop
+            diff = (heading - turn + math.pi) % (2 * math.pi) - math.pi
+            turn += diff * smooth(walk * 1.6) * .9
         roll = pitch = bob = 0.0
         ph = t * 2 * math.pi
         breathe = math.sin(t * 2.4 + self.phase)
         squash = 1 + .008 * breathe
         beat = gt * bpm / 60
-        hop = abs(math.sin(math.pi * beat))
+        hop = .5 - .5 * math.cos(2 * math.pi * beat)      # smooth at the top and the bottom
         nod = shake = 0.0
         arms_extra = {"L": [0, 0, 0, 0], "R": [0, 0, 0, 0]}
 
+        # talking moves the hands too
+        chat = 1.0 if voice is not None and a.get("_speaks") else 0.0
+        for side, sg in (("L", 1), ("R", -1)):
+            arms_extra[side][0] += 6.5 * life.wave(.47, sg * 1.1) - chat * 9 * (.5 + .5 * life.wave(1.25, sg))
+            arms_extra[side][1] += 4.5 * life.wave(.36, 2 + sg) + chat * 7 * life.wave(.9, sg * 2)
+            arms_extra[side][3] += 9.0 * life.wave(.55, sg * .8) - chat * 20 * (.5 + .5 * life.wave(1.4, sg * 1.4))
         if walk or "walk" in anims:
-            s = math.sin(ph * 1.9)
-            bob += .035 * abs(s)
-            roll += .05 * s
+            w = max(walk, 1.0 if "walk" in anims else 0.0)
+            # the step follows the distance covered, so the feet do not skate
+            stride = dist / .62 * math.pi if dist else ph * 1.6
+            s, c = math.sin(stride), math.cos(stride)
+            bob += .03 * w * (.5 - .5 * math.cos(2 * stride))
+            roll += .045 * w * s
+            pitch += .05 * w
             for side, sg in (("L", 1), ("R", -1)):
-                self.legs[side].rotation_euler = (sg * .6 * s, 0, 0)
-                self.knees[side].rotation_euler = (max(0, sg * .5 * s), 0, 0)
-                arms_extra[side][0] = -sg * 30 * s
+                self.legs[side].rotation_euler = (-sg * .62 * s * w, 0, 0)
+                self.knees[side].rotation_euler = (w * .55 * (.5 + .5 * sg * c), 0, 0)
+                arms_extra[side][0] = sg * 24 * s * w
         if "dance" in anims:
-            bob += .09 * hop
-            squash *= 1 + .05 * (hop - .5)
-            roll += .09 * math.sin(math.pi * beat)
-            nod += .10 * (hop - .5)
+            sway = math.sin(math.pi * beat)
+            bob += .06 * hop
+            squash *= 1 + .035 * (hop - .5)
+            x += .05 * sway
+            roll += .07 * sway
+            turn += .16 * math.sin(math.pi * beat / 2)
+            nod += .08 * math.cos(2 * math.pi * beat - .7)
             for side, sg in (("L", 1), ("R", -1)):
-                arms_extra[side][1] = 14 * math.sin(math.pi * beat + sg)
+                arms_extra[side][1] += 9 * math.sin(math.pi * beat - .5 + sg * .6)
+                arms_extra[side][3] += 14 * math.sin(math.pi * beat - .9 + sg * .6)
         if "nod" in anims:
             nod += .20 * math.sin(math.pi * beat)
         if "shake" in anims:
-            shake += .32 * math.sin(ph * 1.6) * smooth(t / .15)
+            shake += .28 * math.sin(ph * 1.35) * smooth(t / .3)
         if "tremble" in anims:
             x += .008 * math.sin(ph * 17)
             roll += .012 * math.sin(ph * 13)
@@ -380,8 +479,10 @@ class Character:
         # ---- pose, optionally [from, to]
         pose = a.get("pose", "idle")
         pk = 1.0
+        lag = {"L": 1.0, "R": 1.0}
         if isinstance(pose, list):
-            pk = smooth((t - turn_at) / .34)
+            pk = smooth((t - turn_at) / .5)
+            lag = {"R": spring(t - turn_at, .42), "L": spring(t - turn_at - .05, .42)}
             pa, pb = POSES[pose[0]], POSES[pose[1]]
         else:
             pa = pb = POSES[pose]
@@ -389,7 +490,10 @@ class Character:
         for side, sg in (("L", 1), ("R", -1)):
             A = pa.get(side, _REST[side])
             B = pb.get(side, _REST[side])
-            v = [lerp(A[i], B[i], pk) + arms_extra[side][i] for i in range(4)]
+            k_arm = lag[side]
+            # the forearm drags behind the shoulder
+            k_el = spring(t - turn_at - (.08 if side == "R" else .13), .42) if isinstance(pose, list) else 1
+            v = [lerp(A[i], B[i], k_el if i == 3 else k_arm) + arms_extra[side][i] for i in range(4)]
             sway = 1.5 * math.sin(t * 2.1 + self.phase + sg)
             self.shoulders[side].rotation_euler = rad(v[0] + sway, -sg * v[1], sg * v[2])
             self.elbows[side].rotation_euler = rad(v[3], 0, 0)
@@ -401,19 +505,40 @@ class Character:
 
         self.root.location = (x, y, z + bob)
         self.root.rotation_euler = (pitch, roll, turn)
-        self.hips.location.z = .46 + a.get("seat", .0) * sit
+        # weight goes from one foot to the other: hips and torso travel, feet stay planted
+        calm = (1 - .6 * walk) * (1 - .55 * sit)
+        shift = .036 * calm * life.wave(.43)
+        lean = .055 * calm * life.wave(.43, -.55) + .016 * life.wave(1.03)
+        twist = .10 * calm * life.wave(.31, 1.2)
+        dip = .020 * calm * life.groove()
+        self.hips.location = (shift, .012 * life.wave(.38, .7), .46 + a.get("seat", .0) * sit - dip)
+        self.hips.rotation_euler = (.022 * life.wave(.52, 2.1), lean, twist)
         self.hips.scale = (2 - squash, 2 - squash, squash)
+        for side, sg in (("L", 1), ("R", -1)):
+            leg = self.legs[side]
+            leg.rotation_euler[1] = shift / .42 - lean
+            leg.rotation_euler[2] = -twist
+            leg.scale[2] = 1 - dip / .36
+            if sit:                                       # dangling legs swing
+                self.knees[side].rotation_euler[0] += sit * .20 * life.wave(.72, sg * 1.5)
+            self.shoulders[side].location.z = .43 + .012 * life.wave(.62, sg * .5) + .01 * breathe
 
         # ---- head follows the eyes a moment later
-        hy, hp, hr = [math.radians(ramp(v, .05, .4)) for v in a.get("head", [0, 0, 0])]
+        def eased(v):
+            return lerp(v[0], v[1], spring(t - .08 - a.get("head_at", 0) * dur, .5, .05)) \
+                if isinstance(v, (list, tuple)) else v
+        hy, hp, hr = [math.radians(eased(v)) for v in a.get("head", [0, 0, 0])]
         idle_y = .025 * math.sin(t * 1.3 + self.phase)
-        self.neck.rotation_euler = (-hp - nod + .015 * breathe - .05 * voice,
-                                    hr + .012 * math.sin(t * 1.7 + self.phase),
-                                    hy + shake + idle_y)
+        self.neck.rotation_euler = (
+            -hp - nod + .015 * breathe - .06 * voice + .04 * life.wave(.41, .9) + .035 * life.groove(-.6),
+            hr - lean * .55 + .075 * life.wave(.33, 2.4),
+            hy + shake + idle_y - twist * .5 + .085 * life.wave(.37, .4))
 
         # ---- eyes
         red = ramp(a.get("red", self.red), 0, max(.4, dur * .75))
         lid = ramp(a.get("lid", F("lid")))
+        if -.7 < lid < .97:
+            lid += .055 * life.wave(.53, .3)
         cyc = (t + self.blink_offset) % 2.9
         if a.get("blink", True) and lid > -.5 and cyc < .13:
             lid = lerp(lid, -1, math.sin(cyc / .13 * math.pi))
@@ -436,13 +561,13 @@ class Character:
                 e["white"].update_tag()
             s = e["s"]
             split = F("brow_split") * (1 if side == "L" else -.3)
-            e["brow"].location.z = e["brow_z"] + F("brow") + split + .02 * voice
-            e["brow"].rotation_euler[1] = -s * F("tilt")
+            e["brow"].location.z = e["brow_z"] + F("brow") + split + .02 * voice + .011 * life.wave(.58, s * .9)
+            e["brow"].rotation_euler[1] = -s * (F("tilt") + .07 * life.wave(.44, s * 1.4))
 
         # ---- mouth
         talk = min(1, voice * 1.25)
         opening = max(F("open") * (.55 + .45 * talk if voice else 1), talk)
-        smile = F("smile")
+        smile = F("smile") + .16 * life.wave(.49, 1.9)
         show = opening > .12
         self.gape.scale = (.75 + .35 * abs(smile) + .1 * opening, 1, max(.12, opening))
         for ch in self.gape.children:
